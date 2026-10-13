@@ -1,0 +1,9 @@
+.private
+.env*
+.next-dev
+.next
+node_modules
+.git
+*.tsbuildinfo
+tests
+scripts/browser-fixture.mjs
