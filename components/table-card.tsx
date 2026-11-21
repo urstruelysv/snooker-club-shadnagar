@@ -383,15 +383,16 @@ export default function TableCard({
         >
           <div className="player-fields">
             <div className="field-label">
-              Players <span>Optional · New names get a profile</span>
+              Players <span>New names get a profile</span>
             </div>
             {players.map((name, i) => (
               <label className="player-input" key={i}>
                 <span>{i + 1}</span>
                 <input
+                  required
                   maxLength={80}
                   aria-label={`${table.name} player ${i + 1}`}
-                  placeholder={`Player ${i + 1} name (optional)`}
+                  placeholder={`Player ${i + 1} name`}
                   list={"customers-" + table.id}
                   value={name}
                   onChange={(e) =>
