@@ -20,8 +20,12 @@ export async function snapshot(staff: boolean, month: string) {
       `SELECT t.*,row_to_json(s.*) AS session FROM club_tables t LEFT JOIN LATERAL (SELECT s.*, (SELECT count(*)::int FROM frames f WHERE f.session_id=s.id AND NOT f.voided) AS frame_count, COALESCE((SELECT jsonb_agg(p ORDER BY p.position) FROM session_players p WHERE p.session_id=s.id),'[]') AS players,COALESCE((SELECT jsonb_agg(f ORDER BY f.created_at,f.id) FROM frames f WHERE f.session_id=s.id AND NOT f.voided),'[]') AS frames FROM sessions s WHERE s.table_id=t.id AND s.status='running') s ON true ORDER BY t.id`,
     )
   ).rows;
-  const settings = (await c.query("SELECT * FROM club_settings WHERE id=1"))
+  const settingsRow = (await c.query("SELECT * FROM club_settings WHERE id=1"))
     .rows[0];
+  const settings = {
+    ...settingsRow,
+    logo_url: settingsRow?.logo_url || "/logo.png",
+  };
   const serverTime = new Date().toISOString();
   if (!staff)
     return {
