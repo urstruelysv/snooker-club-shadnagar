@@ -1,5 +1,6 @@
 CREATE TABLE IF NOT EXISTS club_settings (id integer PRIMARY KEY CHECK(id=1), name text NOT NULL, address text NOT NULL DEFAULT '', logo_url text NOT NULL DEFAULT '/logo.png');
 INSERT INTO club_settings(id,name,logo_url) VALUES(1,'Snooker''s Club Shadnagar','/logo.png') ON CONFLICT (id) DO UPDATE SET logo_url=EXCLUDED.logo_url WHERE club_settings.logo_url='';
+UPDATE club_settings SET logo_url='/logo.png' WHERE id=1 AND (logo_url='' OR logo_url IS NULL);
 CREATE TABLE IF NOT EXISTS club_tables (id integer PRIMARY KEY CHECK(id BETWEEN 1 AND 3), name text NOT NULL CHECK(length(name) BETWEEN 1 AND 60), hourly_rate integer NOT NULL CHECK(hourly_rate BETWEEN 1 AND 100000), frame_rate integer NOT NULL CHECK(frame_rate BETWEEN 1 AND 100000));
 INSERT INTO club_tables VALUES (1,'English · Main floor',250,100),(2,'English · Upstairs',250,100),(3,'French · Main floor',200,100) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS customers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL CHECK(length(name) BETWEEN 1 AND 80), phone text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
