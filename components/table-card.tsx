@@ -101,7 +101,7 @@ export default function TableCard({
   disabled: boolean;
   act: Act;
 }) {
-  const [players, setPlayers] = useState(["", ""]);
+  const [players, setPlayers] = useState<string[]>([]);
   const [billing, setBilling] = useState<"time" | "frame">("time");
   const [customRate, setCustomRate] = useState<string | null>(null);
   const [localError, setLocalError] = useState("");
@@ -150,7 +150,7 @@ export default function TableCard({
       table.name + " started",
     );
     if (ok) {
-      setPlayers(["", ""]);
+      setPlayers([]);
       setCustomRate(null);
     }
   };
@@ -237,7 +237,7 @@ export default function TableCard({
               {money(session.rate)} /{" "}
               {session.billing === "time" ? "hour" : "frame"}
               {session.billing === "time" && (
-                <span className="billing-block-label">30 min blocks</span>
+                <span className="billing-block-label">Per minute</span>
               )}
             </span>
             <div className="frame-counter">
@@ -383,16 +383,15 @@ export default function TableCard({
         >
           <div className="player-fields">
             <div className="field-label">
-              Players <span>New names get a profile</span>
+              Players <span>Optional · New names get a profile</span>
             </div>
             {players.map((name, i) => (
               <label className="player-input" key={i}>
                 <span>{i + 1}</span>
                 <input
-                  required
                   maxLength={80}
                   aria-label={`${table.name} player ${i + 1}`}
-                  placeholder={`Player ${i + 1} name`}
+                  placeholder={`Player ${i + 1} name (optional)`}
                   list={"customers-" + table.id}
                   value={name}
                   onChange={(e) =>
@@ -401,18 +400,16 @@ export default function TableCard({
                     )
                   }
                 />
-                {i > 1 && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={"Remove player " + (i + 1)}
-                    onClick={() =>
-                      setPlayers(players.filter((_, j) => j !== i))
-                    }
-                  >
-                    <Minus size={16} />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={"Remove player " + (i + 1)}
+                  onClick={() =>
+                    setPlayers(players.filter((_, j) => j !== i))
+                  }
+                >
+                  <Minus size={16} />
+                </button>
               </label>
             ))}
             <datalist id={"customers-" + table.id}>
@@ -478,7 +475,7 @@ export default function TableCard({
             </label>
           </div>
           {billing === "time" && (
-            <p className="billing-block-note">Time billed in 30 min blocks</p>
+            <p className="billing-block-note">Time billed per minute</p>
           )}
           <button className="button primary start-button" disabled={disabled}>
             <Play size={18} weight="fill" />

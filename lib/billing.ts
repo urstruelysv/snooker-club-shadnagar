@@ -7,7 +7,8 @@ export function timeTotal(seconds: number, rate: number): number {
     rate > 100000
   )
     throw new Error("Invalid time or rate");
-  return Math.round((Math.ceil(seconds / 1800) * rate) / 2);
+  const minutes = Math.ceil(seconds / 60);
+  return Math.round((minutes * rate) / 60);
 }
 export function splitTotal(total: number, count: number): number[] {
   if (

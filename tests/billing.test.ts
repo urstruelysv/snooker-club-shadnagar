@@ -6,10 +6,11 @@ import {
   validatePaid,
   monthBounds,
 } from "../lib/billing";
-test("time charges rounded-up half-hour blocks", () => {
-  assert.equal(timeTotal(1, 300), 150);
+test("time charges rounded-up per-minute blocks", () => {
+  assert.equal(timeTotal(1, 300), 5);
+  assert.equal(timeTotal(60, 300), 5);
+  assert.equal(timeTotal(61, 300), 10);
   assert.equal(timeTotal(3600, 300), 300);
-  assert.equal(timeTotal(3601, 300), 450);
   assert.equal(timeTotal(0, 300), 0);
 });
 test("split assigns remainder and conserves every rupee", () => {
@@ -36,21 +37,16 @@ test("month range uses India midnight including year and leap rollover", () => {
 });
 
 test("fractional seconds do not get rounded twice", () => {
-  assert.equal(timeTotal(14.1, 250), 125);
+  assert.equal(timeTotal(14.1, 300), 5);
 });
 
-test("club tariffs continue in half-hour steps, rounding the final total once", () => {
+test("club tariffs continue in per-minute steps", () => {
   for (const [seconds, total] of [
     [0, 0],
-    [1, 125],
-    [1800, 125],
-    [1800.1, 250],
-    [3600, 250],
-    [3601, 375],
-    [9000, 625],
+    [1, 5],
+    [60, 5],
+    [61, 10],
+    [3600, 300],
   ])
-    assert.equal(timeTotal(seconds, 250), total);
-  assert.equal(timeTotal(1800, 200), 100);
-  assert.equal(timeTotal(3600, 201), 201);
-  assert.equal(timeTotal(1800, 201), 101);
+    assert.equal(timeTotal(seconds, 300), total);
 });

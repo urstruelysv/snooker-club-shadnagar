@@ -14,7 +14,7 @@ const actionSchema = z.discriminatedUnion("type", [
     rate: amount,
     players: z
       .array(z.object({ customerId: uuid.optional(), name: text }))
-      .min(2)
+      .min(0)
       .max(4),
   }),
   z.object({
@@ -52,13 +52,22 @@ const actionSchema = z.discriminatedUnion("type", [
       .string()
       .trim()
       .max(20)
-      .regex(/^[+\d\s()-]*$/),
+      .regex(/^[+\d\s()-]*$/)
+      .optional()
+      .default(""),
   }),
   z.object({
     type: z.literal("collect"),
     customerId: uuid,
     amount: z.number().int().min(1).max(10000000),
     method: z.enum(["cash", "upi"]),
+  }),
+  z.object({
+    type: z.literal("adjustment"),
+    customerId: uuid,
+    amount: z.number().int().min(1).max(10000000),
+    direction: z.enum(["add", "subtract"]),
+    reason: text,
   }),
   z.object({
     type: z.literal("pay_bill"),
@@ -280,10 +289,12 @@ export async function runAction(
         if (delta < 0)
           throw new ClubError("The bill cannot decrease after a player leaves");
         const shares =
-          s.settlement === "split"
-            ? splitTotal(delta, active.length)
-            : active.map((p) => (p.position === s.payer ? delta : 0));
-        if (shares.reduce((n, v) => n + v, 0) !== delta)
+          active.length === 0
+            ? []
+            : s.settlement === "split"
+              ? splitTotal(delta, active.length)
+              : active.map((p) => (p.position === s.payer ? delta : 0));
+        if (active.length > 0 && shares.reduce((n, v) => n + v, 0) !== delta)
           throw new ClubError("Select the player who pays");
         for (const [i, p] of active.entries()) {
           p.accrued_amount += shares[i];
@@ -339,10 +350,11 @@ export async function runAction(
         s.id,
       ]);
     } else if (a.type === "customer") {
+      const cleanPhone = (a.phone ?? "").replace(/[\s()-]/g, "");
       if (a.customerId) {
         const updated = await c.query(
           "UPDATE customers SET name=$2,phone=$3 WHERE id=$1 RETURNING id",
-          [a.customerId, a.name, a.phone.replace(/[\s()-]/g, "")],
+          [a.customerId, a.name, cleanPhone],
         );
         if (!updated.rowCount) throw new ClubError("Customer no longer exists");
         result = { ok: true, customerId: a.customerId };
@@ -352,7 +364,7 @@ export async function runAction(
           customerId: (
             await c.query(
               "INSERT INTO customers(name,phone) VALUES($1,$2) RETURNING id",
-              [a.name, a.phone.replace(/[\s()-]/g, "")],
+              [a.name, cleanPhone],
             )
           ).rows[0].id,
         };
@@ -386,6 +398,17 @@ export async function runAction(
         if (!left) break;
       }
       result = { ok: true, received: requested };
+    } else if (a.type === "adjustment") {
+      const customer = (
+        await c.query("SELECT * FROM customers WHERE id=$1", [a.customerId])
+      ).rows[0];
+      if (!customer) throw new ClubError("Customer no longer exists");
+      const signedAmount = a.direction === "add" ? a.amount : -a.amount;
+      await c.query(
+        "INSERT INTO customer_adjustments(customer_id,amount,reason) VALUES($1,$2,$3)",
+        [a.customerId, signedAmount, a.reason],
+      );
+      result = { ok: true };
     } else if (a.type === "table") {
       await c.query(
         "UPDATE club_tables SET name=$2,hourly_rate=$3,frame_rate=$4 WHERE id=$1",

@@ -1,5 +1,5 @@
-CREATE TABLE IF NOT EXISTS club_settings (id integer PRIMARY KEY CHECK(id=1), name text NOT NULL, address text NOT NULL DEFAULT '', logo_url text NOT NULL DEFAULT '');
-INSERT INTO club_settings(id,name) VALUES(1,'Snooker''s Club Shadnagar') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS club_settings (id integer PRIMARY KEY CHECK(id=1), name text NOT NULL, address text NOT NULL DEFAULT '', logo_url text NOT NULL DEFAULT '/logo.png');
+INSERT INTO club_settings(id,name,logo_url) VALUES(1,'Snooker''s Club Shadnagar','/logo.png') ON CONFLICT (id) DO UPDATE SET logo_url=EXCLUDED.logo_url WHERE club_settings.logo_url='';
 CREATE TABLE IF NOT EXISTS club_tables (id integer PRIMARY KEY CHECK(id BETWEEN 1 AND 3), name text NOT NULL CHECK(length(name) BETWEEN 1 AND 60), hourly_rate integer NOT NULL CHECK(hourly_rate BETWEEN 1 AND 100000), frame_rate integer NOT NULL CHECK(frame_rate BETWEEN 1 AND 100000));
 INSERT INTO club_tables VALUES (1,'English · Main floor',250,100),(2,'English · Upstairs',250,100),(3,'French · Main floor',200,100) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS customers (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL CHECK(length(name) BETWEEN 1 AND 80), phone text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
@@ -27,3 +27,11 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS accrued_total integer NOT NULL DEF
 ALTER TABLE session_players ADD COLUMN IF NOT EXISTS left_at timestamptz;
 ALTER TABLE session_players ADD COLUMN IF NOT EXISTS accrued_amount integer NOT NULL DEFAULT 0 CHECK(accrued_amount>=0);
 CREATE UNIQUE INDEX IF NOT EXISTS allocation_session_customer_unique ON allocations(session_id,customer_id);
+CREATE TABLE IF NOT EXISTS customer_adjustments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id uuid NOT NULL REFERENCES customers,
+  amount integer NOT NULL,
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS customer_adjustment_customer_idx ON customer_adjustments(customer_id);

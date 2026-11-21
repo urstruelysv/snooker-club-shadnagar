@@ -39,7 +39,7 @@ export async function snapshot(staff: boolean, month: string) {
   const [customers, bills, summary, daily, tableReport, recentPayments] =
     await Promise.all([
       c.query(
-        `SELECT c.*,COALESCE((SELECT sum(a.amount) FROM allocations a WHERE a.customer_id=c.id),0)::int AS billed,COALESCE((SELECT sum(p.amount) FROM payments p JOIN allocations a ON a.id=p.allocation_id WHERE a.customer_id=c.id),0)::int AS paid,(SELECT count(*)::int FROM session_players sp JOIN sessions s ON s.id=sp.session_id WHERE sp.customer_id=c.id AND s.status='billed') AS visits FROM customers c ORDER BY lower(c.name)`,
+        `SELECT c.*,COALESCE((SELECT sum(a.amount) FROM allocations a WHERE a.customer_id=c.id),0)::int AS billed,COALESCE((SELECT sum(ad.amount) FROM customer_adjustments ad WHERE ad.customer_id=c.id),0)::int AS adjustments,COALESCE((SELECT sum(p.amount) FROM payments p JOIN allocations a ON a.id=p.allocation_id WHERE a.customer_id=c.id),0)::int AS paid,(SELECT count(*)::int FROM session_players sp JOIN sessions s ON s.id=sp.session_id WHERE sp.customer_id=c.id AND s.status='billed') AS visits FROM customers c ORDER BY lower(c.name)`,
       ),
       c.query(
         `SELECT s.*,COALESCE((SELECT jsonb_agg(p ORDER BY p.position) FROM session_players p WHERE p.session_id=s.id),'[]') AS players,(SELECT count(*)::int FROM frames f WHERE f.session_id=s.id AND NOT f.voided) AS frame_count,COALESCE((SELECT sum(p.amount) FROM payments p JOIN allocations a ON a.id=p.allocation_id WHERE a.session_id=s.id),0)::int AS paid,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'customer_id',a.customer_id,'player_name',a.player_name,'amount',a.amount,'paid',COALESCE((SELECT sum(p.amount) FROM payments p WHERE p.allocation_id=a.id),0))) FROM allocations a WHERE a.session_id=s.id),'[]') AS allocations FROM sessions s WHERE s.ended_at>=$1 AND s.ended_at<$2 AND s.status<>'running' ORDER BY s.ended_at DESC LIMIT 1000`,
@@ -69,7 +69,7 @@ export async function snapshot(staff: boolean, month: string) {
     tables,
     customers: customers.rows.map((x) => ({
       ...x,
-      pending: x.billed - x.paid,
+      pending: x.billed + x.adjustments - x.paid,
     })),
     bills: bills.rows,
     summary: summary.rows[0],
@@ -88,13 +88,17 @@ export async function customerHistory(
 ) {
   const [from, to] = monthBounds(month);
   const c = db();
-  const [games, payments, counts] = await Promise.all([
+  const [games, payments, adjustments, counts] = await Promise.all([
     c.query(
       `SELECT s.id,s.table_name,s.ended_at,s.status,COALESCE(a.amount,0) AS amount,COALESCE((SELECT sum(p.amount) FROM payments p WHERE p.allocation_id=a.id),0)::int AS paid FROM sessions s JOIN session_players sp ON sp.session_id=s.id AND sp.customer_id=$3 LEFT JOIN allocations a ON a.session_id=s.id AND a.customer_id=$3 WHERE s.ended_at>=$1 AND s.ended_at<$2 ORDER BY s.ended_at DESC,s.id LIMIT $4`,
       [from, to, id, limit],
     ),
     c.query(
       `SELECT p.id,p.amount,p.method,p.created_at FROM payments p JOIN allocations a ON a.id=p.allocation_id WHERE a.customer_id=$3 AND p.created_at>=$1 AND p.created_at<$2 ORDER BY p.created_at DESC,p.id LIMIT $4`,
+      [from, to, id, limit],
+    ),
+    c.query(
+      `SELECT id,amount,reason,created_at FROM customer_adjustments WHERE customer_id=$3 AND created_at>=$1 AND created_at<$2 ORDER BY created_at DESC,id DESC LIMIT $4`,
       [from, to, id, limit],
     ),
     c.query(
@@ -105,6 +109,7 @@ export async function customerHistory(
   return {
     games: games.rows,
     payments: payments.rows,
+    adjustments: adjustments.rows,
     gameCount: counts.rows[0].game_count,
     paymentCount: counts.rows[0].payment_count,
   };

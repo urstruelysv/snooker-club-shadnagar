@@ -965,6 +965,9 @@ function Profile({
 }) {
   const [amount, setAmount] = useState(""),
     [edit, setEdit] = useState(false);
+  const [adjAmount, setAdjAmount] = useState("");
+  const [adjDirection, setAdjDirection] = useState<"add" | "subtract">("add");
+  const [adjReason, setAdjReason] = useState("");
   const [historyLimit, setHistoryLimit] = useState(50);
   const [historyError, setHistoryError] = useState("");
   const [history, setHistory] = useState<{
@@ -980,6 +983,12 @@ function Profile({
       id: string;
       amount: number;
       method: string;
+      created_at: string;
+    }[];
+    adjustments: {
+      id: string;
+      amount: number;
+      reason: string;
       created_at: string;
     }[];
     gameCount: number;
@@ -1148,6 +1157,86 @@ function Profile({
           <strong>{money(p.amount)}</strong>
         </div>
       ))}
+      <h3 className="profile-payments-heading">Khata Ledger Entries</h3>
+      {(history?.adjustments ?? []).map((ad) => (
+        <div className="profile-bill" key={ad.id}>
+          <span>
+            {date(ad.created_at)}
+            <small>{ad.reason}</small>
+          </span>
+          <strong className={ad.amount > 0 ? "amount-pending" : ""}>
+            {ad.amount > 0 ? "+" + money(ad.amount) : money(ad.amount)}
+          </strong>
+        </div>
+      ))}
+      <section className="collection-panel khata-panel" style={{ marginTop: "1rem" }}>
+        <h3>Khata Book / Ledger Adjustment</h3>
+        <p>Add or subtract amount (Udhar / Payment / Adjustment)</p>
+        <div className="segmented" style={{ marginBottom: "0.75rem" }}>
+          <button
+            type="button"
+            className={adjDirection === "add" ? "selected" : ""}
+            onClick={() => setAdjDirection("add")}
+          >
+            Add (+) Give / Udhar
+          </button>
+          <button
+            type="button"
+            className={adjDirection === "subtract" ? "selected" : ""}
+            onClick={() => setAdjDirection("subtract")}
+          >
+            Subtract (-) Get / Credit
+          </button>
+        </div>
+        <label className="inline-field">
+          Amount ₹
+          <input
+            type="number"
+            aria-label="Adjustment amount"
+            min={1}
+            max={1000000}
+            step={1}
+            placeholder="Amount"
+            value={adjAmount}
+            onChange={(e) => setAdjAmount(e.target.value)}
+          />
+        </label>
+        <label className="inline-field" style={{ marginTop: "0.5rem" }}>
+          Reason / Note
+          <input
+            type="text"
+            aria-label="Adjustment reason"
+            maxLength={80}
+            placeholder="e.g. Snacks, Advance, Discount"
+            value={adjReason}
+            onChange={(e) => setAdjReason(e.target.value)}
+          />
+        </label>
+        <button
+          className="button outline full"
+          style={{ marginTop: "0.75rem" }}
+          disabled={disabled || !adjAmount || !adjReason.trim()}
+          onClick={async () => {
+            if (
+              await act(
+                {
+                  type: "adjustment",
+                  customerId: c.id,
+                  amount: Number(adjAmount),
+                  direction: adjDirection,
+                  reason: adjReason,
+                },
+                "Khata ledger entry saved",
+              )
+            ) {
+              setAdjAmount("");
+              setAdjReason("");
+            }
+          }}
+        >
+          Save Khata Entry
+        </button>
+      </section>
       {history &&
         (history.gameCount > historyLimit ||
           history.paymentCount > historyLimit) && (
@@ -1214,7 +1303,7 @@ function BillReceipt({
           <p className="form-error">Cancelled: {b.cancel_reason}</p>
         )}
         <p className="fine-print">
-          Time bills use 30 minute blocks, rounded up.
+          Time bills calculated per minute.
         </p>
       </div>
       <button
