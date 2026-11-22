@@ -13,10 +13,10 @@ test("same-name profiles require an explicit selection and keep the right credit
   assert.deepEqual(resolvePlayers(["New player"], c), [{ name: "New player" }]);
 });
 
-test("empty or whitespace player names throw required error", () => {
+test("blank optional player rows are ignored", () => {
   const c = [{ id: "a", name: "Ravi", phone: "9012345678" }];
   assert.deepEqual(resolvePlayers([], c), []);
-  assert.throws(() => resolvePlayers(["", "   "], c), /Player name is required/);
+  assert.deepEqual(resolvePlayers(["", "   "], c), []);
   assert.deepEqual(resolvePlayers(["   Ravi   "], c), [
     { name: "Ravi", customerId: "a" },
   ]);

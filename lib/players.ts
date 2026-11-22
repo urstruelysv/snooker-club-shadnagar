@@ -5,9 +5,7 @@ export function resolvePlayers(
   names: string[],
   customers: PlayerChoice[],
 ): { name: string; customerId?: string }[] {
-  const trimmed = names.map((raw) => raw.trim());
-  if (trimmed.some((n) => n === ""))
-    throw new Error("Player name is required");
+  const trimmed = names.map((raw) => raw.trim()).filter(Boolean);
   return trimmed.map((name) => {
     const selected = customers.find(
       (c, i) => customerChoice(c, i).toLowerCase() === name.toLowerCase(),

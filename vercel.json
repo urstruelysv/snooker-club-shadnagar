@@ -1,1 +1,5 @@
-{"regions":["sin1"]}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
+  "buildCommand": "npm run build:vercel"
+}

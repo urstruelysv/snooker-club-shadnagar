@@ -90,14 +90,18 @@ test(
         payId,
       );
       const sum = (
-        await db().query("SELECT sum(amount)::int AS n FROM payments")
+        await db().query(
+          "SELECT -sum(amount)::int AS n FROM khata_entries WHERE kind='receipt'",
+        )
       ).rows[0].n;
       assert.equal(sum, 100);
       await db().query(
         "UPDATE sessions SET started_at='2026-09-30T17:30:00Z',ended_at='2026-09-30T18:29:59Z' WHERE id=$1",
         [s],
       );
-      await db().query("UPDATE payments SET created_at='2026-09-30T18:30:00Z'");
+      await db().query(
+        "UPDATE khata_entries SET created_at='2026-09-30T18:30:00Z' WHERE kind='receipt'",
+      );
       const october = await snapshot(true, "2026-10");
       assert.equal(october.summary!.sales, 0);
       assert.equal(october.summary!.collected, 100);
@@ -152,7 +156,7 @@ test(
       });
       const timedId = timed.sessionId!;
       await db().query(
-        "UPDATE sessions SET started_at=clock_timestamp()-interval '20 minutes' WHERE id=$1",
+        "UPDATE sessions SET started_at=clock_timestamp()-interval '19 minutes 30 seconds' WHERE id=$1",
         [timedId],
       );
       const leaveRequest = randomUUID();
@@ -163,7 +167,8 @@ test(
         position: 0,
       };
       const departure = await runAction({ id: leaveRequest, ...leave });
-      assert.equal(departure.playerBill, 63);
+      // 20 billed minutes at ₹250/hour = ₹83, split as ₹42 + ₹41.
+      assert.equal(departure.playerBill, 42);
       assert.equal(departure.playerName, "Departure A");
       assert.deepEqual(
         await runAction({ id: leaveRequest, ...leave }),
@@ -176,9 +181,9 @@ test(
           [timedId],
         )
       ).rows;
-      assert.equal(checkpoint[0].accrued_amount, 63);
+      assert.equal(checkpoint[0].accrued_amount, 42);
       assert.ok(checkpoint[0].left_at);
-      assert.equal(checkpoint[1].accrued_amount, 62);
+      assert.equal(checkpoint[1].accrued_amount, 41);
       assert.equal(checkpoint[1].left_at, null);
       assert.equal(
         (await db().query("SELECT status FROM sessions WHERE id=$1", [timedId]))
@@ -188,7 +193,7 @@ test(
       await act({
         type: "collect",
         customerId: checkpoint[0].customer_id,
-        amount: 63,
+        amount: 42,
         method: "cash",
       });
       await assert.rejects(
@@ -201,7 +206,7 @@ test(
         /already been billed/i,
       );
       await db().query(
-        "UPDATE sessions SET started_at=clock_timestamp()-interval '40 minutes' WHERE id=$1",
+        "UPDATE sessions SET started_at=clock_timestamp()-interval '39 minutes 30 seconds' WHERE id=$1",
         [timedId],
       );
       await act({ type: "stop", sessionId: timedId, revision: 1 });
@@ -213,22 +218,22 @@ test(
       ).rows;
       assert.deepEqual(
         timedAllocations.map((r) => r.amount),
-        [63, 187],
+        [42, 125],
       );
       assert.equal(
         (await db().query("SELECT total FROM sessions WHERE id=$1", [timedId]))
           .rows[0].total,
-        250,
+        167,
       );
       await act({ type: "pay_bill", sessionId: timedId, method: "upi" });
       assert.equal(
         (
           await db().query(
-            "SELECT sum(p.amount)::int AS n FROM payments p JOIN allocations a ON a.id=p.allocation_id WHERE a.session_id=$1",
+            "SELECT sum(collected)::int AS n FROM khata_settled WHERE session_id=$1",
             [timedId],
           )
         ).rows[0].n,
-        250,
+        167,
       );
       assert.equal(
         (

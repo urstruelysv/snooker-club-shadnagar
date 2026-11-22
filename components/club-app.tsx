@@ -24,8 +24,12 @@ import {
 } from "@phosphor-icons/react";
 import type { State, Customer, Session } from "@/lib/types";
 import { money } from "@/lib/billing";
+import { deskRequest } from "@/lib/sync";
 import TableCard, { type Act } from "./table-card";
 import Modal, { ActionErrorContext } from "./dialog";
+import KhataEntry from "./khata-entry";
+import AccountHistory from "./account-history";
+import GameControls from "./game-controls";
 type Tab = "floor" | "customers" | "bills" | "reports";
 const tabs = [
   { id: "floor" as Tab, label: "Floor", icon: SquaresFour },
@@ -62,7 +66,7 @@ export default function ClubApp() {
   const [state, setState] = useState<State | null>(null),
     [tab, setTab] = useState<Tab>("floor"),
     [month, setMonth] = useState(getMonth),
-    [now, setNow] = useState(Date.now()),
+    [now, setNow] = useState(0),
     [lastSync, setLastSync] = useState(0),
     [offset, setOffset] = useState(0),
     [error, setError] = useState(""),
@@ -74,15 +78,18 @@ export default function ClubApp() {
     [profile, setProfile] = useState<Customer | null>(null),
     [receipt, setReceipt] = useState<Session | null>(null),
     [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [connected, setConnected] = useState(false);
   const etag = useRef("");
   const lockPending = useRef(false);
   const inFlight = useRef(false);
   const requestEpoch = useRef(0);
   const activeFetch = useRef<AbortController | null>(null);
-  const retry = useRef<{ input: Record<string, unknown>; id: string } | null>(
-    null,
-  );
+  const retry = useRef<{
+    input: Record<string, unknown>;
+    id: string;
+    onSaved?: () => void;
+  } | null>(null);
   const [retryVisible, setRetryVisible] = useState(false);
   const refresh = useCallback(
     async (force = false) => {
@@ -109,7 +116,7 @@ export default function ClubApp() {
             );
           lockPending.current = false;
         }
-        const response = await fetch("/api/state?month=" + month, {
+        const response = await deskRequest("/api/state?month=" + month, {
           cache: "no-store",
           signal: controller.signal,
           headers: etag.current ? { "If-None-Match": etag.current } : {},
@@ -141,7 +148,8 @@ export default function ClubApp() {
       } catch (e) {
         if (epoch === requestEpoch.current && !controller.signal.aborted) {
           setConnected(false);
-          setError(e instanceof Error ? e.message : "Connection failed");
+          if (lockPending.current)
+            setError("The desk is hidden. Retry locking this device.");
         }
       } finally {
         if (epoch === requestEpoch.current) {
@@ -160,7 +168,6 @@ export default function ClubApp() {
     const onFocus = () => refresh();
     const onOffline = () => {
       setConnected(false);
-      setError("Connection lost. Reconnect before making changes.");
     };
     const onOnline = () => {
       setConnected(false);
@@ -180,6 +187,7 @@ export default function ClubApp() {
     };
   }, [refresh]);
   useEffect(() => {
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
@@ -188,7 +196,7 @@ export default function ClubApp() {
     const timeout = setTimeout(() => setToast(""), 4500);
     return () => clearTimeout(timeout);
   }, [toast]);
-  const act: Act = async (input, success) => {
+  const act: Act = async (input, success, onSaved) => {
     if (busy) return false;
     if (
       !navigator.onLine ||
@@ -209,8 +217,8 @@ export default function ClubApp() {
     }
     const id = pending?.id ?? crypto.randomUUID();
     try {
-      retry.current = { input, id };
-      const response = await fetch("/api/action", {
+      retry.current = { input, id, onSaved: pending?.onSaved ?? onSaved };
+      const response = await deskRequest("/api/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, ...input }),
@@ -230,8 +238,10 @@ export default function ClubApp() {
         }
         throw new Error(data.error ?? "Could not save changes");
       }
+      const saved = retry.current.onSaved;
       retry.current = null;
       setRetryVisible(false);
+      saved?.();
       await refresh(true);
       if (success) setToast(success);
       else if (typeof data.playerBill === "number")
@@ -249,8 +259,10 @@ export default function ClubApp() {
   const stale = !connected || (!!lastSync && now - lastSync > 12000);
   const disabled = busy || stale || retryVisible || !!error;
   const active = state?.tables.filter((t) => !!t.session).length ?? 0;
-  const customers = (state?.customers ?? []).filter((c) =>
-    (c.name + " " + c.phone).toLowerCase().includes(search.toLowerCase()),
+  const customers = (state?.customers ?? []).filter(
+    (c) =>
+      (!c.archived || showArchived) &&
+      (c.name + " " + c.phone).toLowerCase().includes(search.toLowerCase()),
   );
   const bills = (state?.bills ?? []).filter((b) =>
     (b.table_name + " " + b.players.map((p) => p.name).join(" "))
@@ -372,16 +384,18 @@ export default function ClubApp() {
                   {!lastSync
                     ? "Connecting"
                     : stale || error
-                      ? "Connection interrupted"
+                      ? "Reconnecting…"
                       : "Live across devices"}
                 </div>
                 <span className="muted heading-date">
-                  {new Intl.DateTimeFormat("en-IN", {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "long",
-                    timeZone: "Asia/Kolkata",
-                  }).format(new Date(now))}
+                  {now
+                    ? new Intl.DateTimeFormat("en-IN", {
+                        weekday: "short",
+                        day: "numeric",
+                        month: "long",
+                        timeZone: "Asia/Kolkata",
+                      }).format(new Date(now))
+                    : "India time"}
                 </span>
               </>
             ) : tab === "customers" ? (
@@ -484,7 +498,10 @@ export default function ClubApp() {
                     <TableCard
                       key={table.id}
                       table={table}
-                      customers={state.customers ?? []}
+                      customers={(state.customers ?? []).filter(
+                        (c) => !c.archived,
+                      )}
+                      month={month}
                       staff={staff}
                       now={now + offset}
                       disabled={disabled}
@@ -522,9 +539,17 @@ export default function ClubApp() {
                       onChange={(e) => setSearch(e.target.value)}
                     />
                   </div>
+                  <label className="archive-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showArchived}
+                      onChange={(e) => setShowArchived(e.target.checked)}
+                    />{" "}
+                    Show deleted people
+                  </label>
                   <span className="muted">
-                    {state.customers.length} customer
-                    {state.customers.length === 1 ? "" : "s"}
+                    {customers.length} customer
+                    {customers.length === 1 ? "" : "s"}
                   </span>
                 </div>
                 {!customers.length ? (
@@ -547,7 +572,7 @@ export default function ClubApp() {
                       <span>Customer</span>
                       <span>Visits</span>
                       <span>Total paid</span>
-                      <span>Pending</span>
+                      <span>Balance</span>
                       <span />
                     </div>
                     {customers.map((c) => (
@@ -558,20 +583,26 @@ export default function ClubApp() {
                         >
                           <span className="avatar">{c.name.slice(0, 1)}</span>
                           <span>
-                            <strong>{c.name}</strong>
+                            <strong>
+                              {c.name}
+                              {c.archived ? " · Deleted" : ""}
+                            </strong>
                             <small>{c.phone || "No phone added"}</small>
                           </span>
                         </button>
                         <span className="customer-visits">{c.visits}</span>
                         <span className="customer-paid">{money(c.paid)}</span>
-                        <strong className={c.pending ? "amount-pending" : ""}>
-                          {money(c.pending)}
+                        <strong
+                          className={c.pending > 0 ? "amount-pending" : ""}
+                        >
+                          {money(Math.abs(c.pending))}
+                          {c.pending < 0 ? " credit" : ""}
                         </strong>
                         <button
                           className="button small outline"
                           onClick={() => setProfile(c)}
                         >
-                          {c.pending ? "Record payment" : "View profile"}
+                          {"Open account"}
                           <ArrowRight size={15} />
                         </button>
                       </div>
@@ -659,45 +690,17 @@ export default function ClubApp() {
                               ? "Cancelled"
                               : b.total > b.paid
                                 ? money(b.total - b.paid) + " pending"
-                                : "Paid"}
+                                : "Settled"}
                           </span>
                         </div>
                         <div className="bill-actions">
                           {b.status === "billed" && b.total > b.paid && (
-                            <>
-                              <button
-                                className="button small primary"
-                                disabled={disabled}
-                                onClick={() =>
-                                  act(
-                                    {
-                                      type: "pay_bill",
-                                      sessionId: b.id,
-                                      method: "cash",
-                                    },
-                                    "Cash payment recorded",
-                                  )
-                                }
-                              >
-                                Paid cash
-                              </button>
-                              <button
-                                className="button small outline"
-                                disabled={disabled}
-                                onClick={() =>
-                                  act(
-                                    {
-                                      type: "pay_bill",
-                                      sessionId: b.id,
-                                      method: "upi",
-                                    },
-                                    "UPI payment recorded",
-                                  )
-                                }
-                              >
-                                Paid UPI
-                              </button>
-                            </>
+                            <button
+                              className="button small primary"
+                              onClick={() => setReceipt(b)}
+                            >
+                              Receive
+                            </button>
                           )}
                           <button
                             className="icon-button"
@@ -801,6 +804,8 @@ export default function ClubApp() {
         <BillReceipt
           bill={state.bills.find((b) => b.id === receipt.id) ?? receipt}
           clubName={state.settings.name}
+          act={act}
+          disabled={disabled}
           onClose={() => setReceipt(null)}
         />
       )}
@@ -963,60 +968,8 @@ function Profile({
   disabled: boolean;
   onClose: () => void;
 }) {
-  const [amount, setAmount] = useState(""),
-    [edit, setEdit] = useState(false);
-  const [adjAmount, setAdjAmount] = useState("");
-  const [adjDirection, setAdjDirection] = useState<"add" | "subtract">("add");
-  const [adjReason, setAdjReason] = useState("");
-  const [historyLimit, setHistoryLimit] = useState(50);
-  const [historyError, setHistoryError] = useState("");
-  const [history, setHistory] = useState<{
-    games: {
-      id: string;
-      table_name: string;
-      ended_at: string;
-      status: string;
-      amount: number;
-      paid: number;
-    }[];
-    payments: {
-      id: string;
-      amount: number;
-      method: string;
-      created_at: string;
-    }[];
-    adjustments: {
-      id: string;
-      amount: number;
-      reason: string;
-      created_at: string;
-    }[];
-    gameCount: number;
-    paymentCount: number;
-  } | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    setHistoryError("");
-    fetch(
-      "/api/customer?id=" +
-        c.id +
-        "&month=" +
-        state.month +
-        "&limit=" +
-        historyLimit,
-      { signal: controller.signal, cache: "no-store" },
-    )
-      .then(async (r) => {
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.error);
-        setHistory(data);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setHistoryError(e.message);
-      });
-    return () => controller.abort();
-  }, [c.id, c.paid, c.visits, state.month, historyLimit]);
-  const billRows = history?.games ?? [];
+  const [edit, setEdit] = useState(false),
+    [refresh, setRefresh] = useState(0);
   if (edit)
     return (
       <CustomerEditor
@@ -1029,235 +982,80 @@ function Profile({
   return (
     <Modal
       title={c.name}
-      description={c.phone || "Customer profile"}
+      description={
+        c.archived
+          ? "Deleted person · Account history retained"
+          : c.phone || "Customer account"
+      }
       onClose={onClose}
-      wide
     >
-      <div className="profile-summary">
-        <div>
-          <span>Total billed</span>
-          <strong>{money(c.billed)}</strong>
-        </div>
-        <div>
-          <span>Paid</span>
-          <strong>{money(c.paid)}</strong>
-        </div>
-        <div>
-          <span>Pending</span>
-          <strong className="amount-pending">{money(c.pending)}</strong>
-        </div>
-      </div>
-      {c.pending > 0 && (
-        <section className="collection-panel">
-          <h3>Record a payment</h3>
-          <p>Applied to oldest pending bills first.</p>
-          <label className="inline-field">
-            Amount ₹
-            <input
-              type="number"
-              aria-label="Amount received"
-              min={1}
-              max={c.pending}
-              step={1}
-              placeholder={String(c.pending)}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </label>
-          <div className="two-buttons">
-            <button
-              className="button primary"
-              disabled={disabled}
-              onClick={async () => {
-                if (
-                  await act(
-                    {
-                      type: "collect",
-                      customerId: c.id,
-                      amount: Number(amount || c.pending),
-                      method: "cash",
-                    },
-                    "Cash received",
-                  )
-                )
-                  setAmount("");
-              }}
-            >
-              Received cash
-            </button>
-            <button
-              className="button outline"
-              disabled={disabled}
-              onClick={async () => {
-                if (
-                  await act(
-                    {
-                      type: "collect",
-                      customerId: c.id,
-                      amount: Number(amount || c.pending),
-                      method: "upi",
-                    },
-                    "UPI received",
-                  )
-                )
-                  setAmount("");
-              }}
-            >
-              Received UPI
-            </button>
-          </div>
-        </section>
-      )}
-      <div className="profile-section-heading">
-        <h3>Games in {monthLabel(state.month)}</h3>
-        <button className="text-button" onClick={() => setEdit(true)}>
-          Edit profile
-        </button>
-      </div>
-      {historyError && (
-        <p className="form-error" role="alert">
-          {historyError}
-        </p>
-      )}
-      {!history && <p className="muted">Loading history…</p>}
-      {billRows.length ? (
-        billRows.map((b) => {
-          return (
-            <div className="profile-bill" key={b.id}>
-              <span>
-                <strong>{b.table_name}</strong>
-                <small>
-                  {date(b.ended_at!)}
-                  {b.status === "cancelled" ? " · Cancelled" : ""}
-                </small>
-              </span>
-              <span>
-                {money(b.amount)}
-                <small>
-                  {b.status === "cancelled"
-                    ? "No charge"
-                    : money(b.amount - b.paid) + " pending"}
-                </small>
-              </span>
-            </div>
-          );
-        })
-      ) : (
-        <p className="muted">No games in the selected month.</p>
-      )}
-      <h3 className="profile-payments-heading">
-        Payments in the selected month
-      </h3>
-      {(history?.payments ?? []).map((p) => (
-        <div className="profile-bill" key={p.id}>
-          <span>
-            {date(p.created_at)}
-            <small>{p.method.toUpperCase()}</small>
-          </span>
-          <strong>{money(p.amount)}</strong>
-        </div>
-      ))}
-      <h3 className="profile-payments-heading">Khata Ledger Entries</h3>
-      {(history?.adjustments ?? []).map((ad) => (
-        <div className="profile-bill" key={ad.id}>
-          <span>
-            {date(ad.created_at)}
-            <small>{ad.reason}</small>
-          </span>
-          <strong className={ad.amount > 0 ? "amount-pending" : ""}>
-            {ad.amount > 0 ? "+" + money(ad.amount) : money(ad.amount)}
-          </strong>
-        </div>
-      ))}
-      <section className="collection-panel khata-panel" style={{ marginTop: "1rem" }}>
-        <h3>Khata Book / Ledger Adjustment</h3>
-        <p>Add or subtract amount (Udhar / Payment / Adjustment)</p>
-        <div className="segmented" style={{ marginBottom: "0.75rem" }}>
+      <KhataEntry
+        target={{ customerId: c.id }}
+        balance={c.pending}
+        act={act}
+        disabled={disabled}
+        onSaved={() => setRefresh((n) => n + 1)}
+      />
+      <AccountHistory
+        key={c.id + ":" + state.month}
+        customerId={c.id}
+        month={state.month}
+        balance={c.pending}
+        refreshKey={refresh}
+        act={act}
+        disabled={disabled}
+      />
+      <details className="optional-details">
+        <summary>Person details</summary>
+        <div className="record-actions">
           <button
             type="button"
-            className={adjDirection === "add" ? "selected" : ""}
-            onClick={() => setAdjDirection("add")}
+            className="text-button"
+            disabled={disabled}
+            onClick={() => setEdit(true)}
           >
-            Add (+) Give / Udhar
+            Edit person
           </button>
           <button
             type="button"
-            className={adjDirection === "subtract" ? "selected" : ""}
-            onClick={() => setAdjDirection("subtract")}
-          >
-            Subtract (-) Get / Credit
-          </button>
-        </div>
-        <label className="inline-field">
-          Amount ₹
-          <input
-            type="number"
-            aria-label="Adjustment amount"
-            min={1}
-            max={1000000}
-            step={1}
-            placeholder="Amount"
-            value={adjAmount}
-            onChange={(e) => setAdjAmount(e.target.value)}
-          />
-        </label>
-        <label className="inline-field" style={{ marginTop: "0.5rem" }}>
-          Reason / Note
-          <input
-            type="text"
-            aria-label="Adjustment reason"
-            maxLength={80}
-            placeholder="e.g. Snacks, Advance, Discount"
-            value={adjReason}
-            onChange={(e) => setAdjReason(e.target.value)}
-          />
-        </label>
-        <button
-          className="button outline full"
-          style={{ marginTop: "0.75rem" }}
-          disabled={disabled || !adjAmount || !adjReason.trim()}
-          onClick={async () => {
-            if (
-              await act(
-                {
-                  type: "adjustment",
-                  customerId: c.id,
-                  amount: Number(adjAmount),
-                  direction: adjDirection,
-                  reason: adjReason,
-                },
-                "Khata ledger entry saved",
+            className={"text-button " + (c.archived ? "" : "danger-text")}
+            disabled={disabled}
+            onClick={() => {
+              if (
+                c.archived ||
+                window.confirm(
+                  "Delete this person? Bills and balances will remain in history. You can restore the person later.",
+                )
               )
-            ) {
-              setAdjAmount("");
-              setAdjReason("");
-            }
-          }}
-        >
-          Save Khata Entry
-        </button>
-      </section>
-      {history &&
-        (history.gameCount > historyLimit ||
-          history.paymentCount > historyLimit) && (
-          <button
-            className="button outline full"
-            onClick={() => setHistoryLimit(historyLimit + 50)}
-            disabled={historyLimit >= 5000}
+                void act(
+                  {
+                    type: "customer_archive",
+                    customerId: c.id,
+                    archived: !c.archived,
+                  },
+                  c.archived ? "Person restored" : "Person deleted",
+                  onClose,
+                );
+            }}
           >
-            Show earlier records
+            {c.archived ? "Restore person" : "Delete person"}
           </button>
-        )}
+        </div>
+      </details>
     </Modal>
   );
 }
 function BillReceipt({
   bill: b,
   clubName,
+  act,
+  disabled,
   onClose,
 }: {
   bill: Session;
   clubName: string;
+  act: Act;
+  disabled: boolean;
   onClose: () => void;
 }) {
   return (
@@ -1276,7 +1074,12 @@ function BillReceipt({
           {b.billing === "frame"
             ? `${b.frame_count} frames × ${money(b.rate)}`
             : `${Math.ceil((new Date(b.ended_at!).getTime() - new Date(b.started_at).getTime()) / 60000)} minutes at ${money(b.rate)} / hour`}{" "}
-          · {b.settlement === "ltp" ? "Loser pays" : "Split equally"}
+          ·{" "}
+          {b.players.length === 0
+            ? "Table bill"
+            : b.settlement === "ltp"
+              ? "Loser pays"
+              : "Split equally"}
         </p>
         {b.allocations.map((a) => (
           <div className="receipt-line" key={a.id}>
@@ -1287,12 +1090,18 @@ function BillReceipt({
             <strong>{money(a.amount)}</strong>
           </div>
         ))}
+        {b.status !== "cancelled" && (b.extras ?? 0) > 0 && (
+          <div className="receipt-line">
+            <span>Extra charges (included)</span>
+            <strong>{money(b.extras ?? 0)}</strong>
+          </div>
+        )}
         <div className="receipt-total">
           <span>Total</span>
           <strong>{money(b.total)}</strong>
         </div>
         <div className="receipt-line">
-          <span>Paid</span>
+          <span>Settled</span>
           <span>{money(b.paid)}</span>
         </div>
         <div className="receipt-line">
@@ -1302,10 +1111,17 @@ function BillReceipt({
         {b.status === "cancelled" && (
           <p className="form-error">Cancelled: {b.cancel_reason}</p>
         )}
-        <p className="fine-print">
-          Time bills calculated per minute.
-        </p>
+        <p className="fine-print">Time bills calculated per minute.</p>
       </div>
+      {b.status === "billed" && b.total > b.paid && (
+        <KhataEntry
+          target={{ sessionId: b.id }}
+          receiveOnly
+          act={act}
+          disabled={disabled}
+        />
+      )}
+      <GameControls bill={b} act={act} disabled={disabled} />
       <button
         className="button outline full print-button"
         onClick={() => window.print()}
@@ -1331,12 +1147,15 @@ function Reports({ state: s, month }: { state: State; month: string }) {
           <strong>{money(s.summary.collected)}</strong>
           <small>
             Cash {money(s.summary.cash)} · UPI {money(s.summary.upi)}
+            {(s.summary.unspecified ?? 0) > 0 && (
+              <> · Unspecified {money(s.summary.unspecified ?? 0)}</>
+            )}
           </small>
         </div>
         <div>
           <span className="eyebrow">Currently outstanding</span>
           <strong className="amount-pending">{money(s.summary.pending)}</strong>
-          <small>All months combined</small>
+          <small>All months · Credit held {money(s.summary.credit ?? 0)}</small>
         </div>
       </div>
       <div className="reports-grid">
@@ -1399,7 +1218,7 @@ function Reports({ state: s, month }: { state: State; month: string }) {
           <div className="report-panel-heading">
             <div>
               <h2>By table</h2>
-              <p>Sales in {monthLabel(month)}</p>
+              <p>Table bills in {monthLabel(month)}</p>
             </div>
           </div>
           {s.tableReport.map((t) => (
@@ -1417,8 +1236,8 @@ function Reports({ state: s, month }: { state: State; month: string }) {
           <div className="report-explainer">
             <Wallet size={20} />
             <p>
-              Sales count games billed this month. Collections count money
-              received this month, including older credit.
+              Sales include game bills and extra charges. Collections count
+              money received this month.
             </p>
           </div>
         </section>

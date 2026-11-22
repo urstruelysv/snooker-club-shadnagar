@@ -2,11 +2,56 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { transaction, ClubError } from "./db";
 import { timeTotal, splitTotal } from "./billing";
+import {
+  addEntry,
+  receive,
+  reconcileAccount,
+  recordSessionDebts,
+  useTableCredit,
+} from "./ledger";
+import { registerRecord, changeRecord, changeGame } from "./records";
 const uuid = z.string().uuid();
 const text = z.string().trim().min(1).max(80);
 const amount = z.number().int().min(1).max(100000);
 const revision = z.number().int().nonnegative();
 const actionSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("financial_edit"),
+    recordId: uuid,
+    revision,
+    amount: z.number().int().min(1).max(10000000),
+    note: z.string().trim().max(300).optional().default(""),
+    method: z.enum(["cash", "upi"]).optional(),
+  }),
+  z.object({ type: z.literal("financial_delete"), recordId: uuid, revision }),
+  z.object({
+    type: z.literal("customer_archive"),
+    customerId: uuid,
+    archived: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("game_edit"),
+    sessionId: uuid,
+    revision,
+    total: z.number().int().min(0).max(100000000),
+  }),
+  z.object({
+    type: z.literal("game_delete"),
+    sessionId: uuid,
+    revision,
+    reason: z.string().trim().max(80).optional(),
+  }),
+  z.object({
+    type: z.literal("khata"),
+    customerId: uuid.optional(),
+    tableId: z.number().int().min(1).max(3).optional(),
+    direction: z.enum(["received", "bill"]),
+    amount: z.number().int().min(1).max(10000000),
+    note: z.string().trim().max(300).optional().default(""),
+    method: z.enum(["cash", "upi"]).optional(),
+    sessionId: uuid.nullable().optional(),
+    revision: revision.optional(),
+  }),
   z.object({
     type: z.literal("start"),
     tableId: z.number().int().min(1).max(3),
@@ -72,7 +117,9 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("pay_bill"),
     sessionId: uuid,
-    method: z.enum(["cash", "upi"]),
+    amount: z.number().int().min(1).max(10000000).optional(),
+    method: z.enum(["cash", "upi"]).optional(),
+    note: z.string().trim().max(300).optional().default(""),
   }),
   z.object({
     type: z.literal("table"),
@@ -90,7 +137,9 @@ const actionSchema = z.discriminatedUnion("type", [
       .max(300000)
       .refine(
         (s) =>
-          !s || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s),
+          !s ||
+          s === "/logo.png" ||
+          /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s),
         "Use a PNG, JPG or WebP logo",
       ),
   }),
@@ -108,6 +157,8 @@ export async function runAction(
     );
   const id = idResult.data.id;
   const a = parsed.data;
+  if (a.type === "khata" && Boolean(a.customerId) === Boolean(a.tableId))
+    throw new ClubError("Choose exactly one customer or table target");
   const fingerprint = createHash("sha256")
     .update(JSON.stringify(a))
     .digest("hex");
@@ -129,7 +180,17 @@ export async function runAction(
       fingerprint,
     ]);
     let result: Record<string, unknown> = { ok: true };
-    if (a.type === "start") {
+    if (a.type === "financial_edit" || a.type === "financial_delete") {
+      await changeRecord(c, a, a.type === "financial_delete");
+    } else if (a.type === "game_edit" || a.type === "game_delete") {
+      await changeGame(c, a, a.type === "game_delete");
+    } else if (a.type === "customer_archive") {
+      const customer = await c.query(
+        "UPDATE customers SET archived=$2 WHERE id=$1 RETURNING id",
+        [a.customerId, a.archived],
+      );
+      if (!customer.rowCount) throw new ClubError("Customer no longer exists");
+    } else if (a.type === "start") {
       const table = (
         await c.query("SELECT * FROM club_tables WHERE id=$1 FOR UPDATE", [
           a.tableId,
@@ -155,6 +216,10 @@ export async function runAction(
             await c.query("SELECT * FROM customers WHERE id=$1", [p.customerId])
           ).rows[0];
           if (!customer) throw new ClubError("Customer no longer exists");
+          if (customer.archived)
+            throw new ClubError(
+              "This person is deleted. Restore the profile first.",
+            );
         } else {
           const matches = (
             await c.query(
@@ -238,7 +303,10 @@ export async function runAction(
             )
           ).rows[0].n,
         );
-        if (s.billing === "frame" && (count - 1) * s.rate < s.accrued_total)
+        if (
+          s.billing === "frame" &&
+          (count - 1) * s.rate < s.accrued_total - s.accrued_extras
+        )
           throw new ClubError(
             "This frame is already included in a departing player's bill",
           );
@@ -277,10 +345,19 @@ export async function runAction(
             [s.started_at],
           )
         ).rows[0];
+        const extraTotal = Number(
+          (
+            await c.query(
+              "SELECT COALESCE(sum(amount),0)::int AS total FROM session_extras WHERE session_id=$1 AND NOT voided",
+              [s.id],
+            )
+          ).rows[0].total,
+        );
         const total =
-          s.billing === "frame"
+          extraTotal +
+          (s.billing === "frame"
             ? frames * s.rate
-            : timeTotal(Math.max(0, Number(timing.seconds)), s.rate);
+            : timeTotal(Math.max(0, Number(timing.seconds)), s.rate));
         if (total > 100000000)
           throw new ClubError(
             "This bill is too large. Review the session before stopping",
@@ -308,10 +385,10 @@ export async function runAction(
               [s.id, p.customer_id, p.name, p.accrued_amount],
             );
         }
-        await c.query("UPDATE sessions SET accrued_total=$2 WHERE id=$1", [
-          s.id,
-          total,
-        ]);
+        await c.query(
+          "UPDATE sessions SET accrued_total=$2,accrued_extras=$3 WHERE id=$1",
+          [s.id, total, extraTotal],
+        );
         if (departing) {
           await c.query("UPDATE session_players SET left_at=$2 WHERE id=$1", [
             departing.id,
@@ -336,6 +413,7 @@ export async function runAction(
           );
           if (a.type === "stop") result = { ok: true, sessionId: s.id, total };
         }
+        await recordSessionDebts(c, s.id);
       } else if (a.type === "cancel") {
         if (players.some((p) => p.left_at !== null))
           throw new ClubError(
@@ -369,45 +447,107 @@ export async function runAction(
           ).rows[0].id,
         };
       }
-    } else if (a.type === "collect" || a.type === "pay_bill") {
-      const values = a.type === "collect" ? [a.customerId] : [a.sessionId];
-      const rows = (
-        await c.query(
-          `SELECT a.*,a.amount-COALESCE((SELECT sum(p.amount) FROM payments p WHERE p.allocation_id=a.id),0)::int AS pending FROM allocations a WHERE ${a.type === "collect" ? "a.customer_id=$1" : "a.session_id=$1"} ORDER BY a.created_at,a.id FOR UPDATE OF a`,
-          values,
+    } else if (a.type === "khata") {
+      let session;
+      if (a.tableId) {
+        if (
+          !(
+            await c.query("SELECT id FROM club_tables WHERE id=$1", [a.tableId])
+          ).rowCount
         )
-      ).rows;
-      const pending = rows.reduce((n, r) => n + Number(r.pending), 0);
-      const requested = a.type === "collect" ? a.amount : pending;
-      if (requested < 1)
-        throw new ClubError("This balance is already paid", 409);
-      if (requested > pending)
-        throw new ClubError(
-          "Payment exceeds the current pending balance. Refresh and check.",
-          409,
-        );
-      let left = requested;
-      for (const r of rows) {
-        const paid = Math.min(left, Number(r.pending));
-        if (paid > 0)
+          throw new ClubError("Table no longer exists");
+        session = (
           await c.query(
-            "INSERT INTO payments(allocation_id,amount,method,request_id) VALUES($1,$2,$3,$4)",
-            [r.id, paid, a.method, id],
-          );
-        left -= paid;
-        if (!left) break;
+            "SELECT * FROM sessions WHERE table_id=$1 AND status='running'",
+            [a.tableId],
+          )
+        ).rows[0];
+        if (
+          a.sessionId !== undefined &&
+          (a.sessionId ?? null) !== (session?.id ?? null)
+        )
+          throw new ClubError("This table changed. Refresh and check.", 409);
+        if (a.revision !== undefined && session?.revision !== a.revision)
+          throw new ClubError("This session changed. Refresh and check.", 409);
+      } else if (
+        !(await c.query("SELECT id FROM customers WHERE id=$1", [a.customerId]))
+          .rowCount
+      )
+        throw new ClubError("Customer no longer exists");
+      if (a.direction === "received") {
+        result = {
+          ok: true,
+          received: await receive(
+            c,
+            { customerId: a.customerId, tableId: a.tableId },
+            a.amount,
+            a.method,
+            a.note,
+            id,
+          ),
+        };
+      } else if (session) {
+        const total = (
+          await c.query(
+            "SELECT COALESCE(sum(amount),0)::int AS total FROM session_extras WHERE session_id=$1 AND NOT voided",
+            [session.id],
+          )
+        ).rows[0].total;
+        if (total + a.amount > 100000000)
+          throw new ClubError("This bill is too large");
+        await c.query(
+          "INSERT INTO session_extras(session_id,amount,note,request_id) VALUES($1,$2,$3,$4)",
+          [session.id, a.amount, a.note, id],
+        );
+        await c.query("UPDATE sessions SET revision=revision+1 WHERE id=$1", [
+          session.id,
+        ]);
+      } else {
+        await addEntry(c, {
+          customerId: a.customerId,
+          tableId: a.tableId,
+          kind: "charge",
+          amount: a.amount,
+          note: a.note,
+          requestId: id,
+        });
+        if (a.customerId) await reconcileAccount(c, a.customerId);
+        else await useTableCredit(c, a.tableId!);
       }
-      result = { ok: true, received: requested };
+    } else if (a.type === "collect" || a.type === "pay_bill") {
+      result = {
+        ok: true,
+        received: await receive(
+          c,
+          a.type === "collect"
+            ? { customerId: a.customerId }
+            : { sessionId: a.sessionId },
+          a.amount,
+          a.method,
+          a.type === "pay_bill" ? a.note : "",
+          id,
+          a.type === "collect",
+        ),
+      };
     } else if (a.type === "adjustment") {
       const customer = (
         await c.query("SELECT * FROM customers WHERE id=$1", [a.customerId])
       ).rows[0];
       if (!customer) throw new ClubError("Customer no longer exists");
       const signedAmount = a.direction === "add" ? a.amount : -a.amount;
-      await c.query(
-        "INSERT INTO customer_adjustments(customer_id,amount,reason) VALUES($1,$2,$3)",
+      const adjustment = await c.query(
+        "INSERT INTO customer_adjustments(customer_id,amount,reason) VALUES($1,$2,$3) RETURNING id",
         [a.customerId, signedAmount, a.reason],
       );
+      await addEntry(c, {
+        sourceKey: "adjustment:" + adjustment.rows[0].id,
+        customerId: a.customerId,
+        kind: "correction",
+        amount: signedAmount,
+        note: a.reason,
+        requestId: id,
+      });
+      await reconcileAccount(c, a.customerId);
       result = { ok: true };
     } else if (a.type === "table") {
       await c.query(
@@ -420,13 +560,50 @@ export async function runAction(
         [a.name, a.address, a.logoUrl],
       );
     }
+    if (a.type === "khata") {
+      const extra = (
+        await c.query(
+          "SELECT session_id FROM session_extras WHERE request_id=$1",
+          [id],
+        )
+      ).rows[0];
+      await registerRecord(c, id, {
+        kind: extra
+          ? "extra"
+          : a.direction === "received"
+            ? "receipt"
+            : "charge",
+        customerId: a.customerId,
+        tableId: a.tableId,
+        sessionId: extra?.session_id,
+        amount: a.amount,
+        note: a.note,
+        method: a.method,
+      });
+    } else if (a.type === "collect" || a.type === "pay_bill") {
+      const tableId =
+        a.type === "pay_bill"
+          ? (
+              await c.query("SELECT table_id FROM sessions WHERE id=$1", [
+                a.sessionId,
+              ])
+            ).rows[0].table_id
+          : undefined;
+      await registerRecord(c, id, {
+        kind: "receipt",
+        customerId: a.type === "collect" ? a.customerId : undefined,
+        tableId,
+        sessionId: a.type === "pay_bill" ? a.sessionId : undefined,
+        amount: Number(result.received),
+        note: a.type === "pay_bill" ? a.note : "",
+        method: a.method,
+      });
+    }
     await c.query("INSERT INTO audit(action,target,details) VALUES($1,$2,$3)", [
       a.type,
-      "sessionId" in a
-        ? a.sessionId
-        : "customerId" in a
-          ? (a.customerId ?? "new")
-          : "club",
+      ("sessionId" in a ? a.sessionId : null) ??
+        ("customerId" in a ? a.customerId : null) ??
+        ("tableId" in a ? "table:" + a.tableId : "club"),
       JSON.stringify(a),
     ]);
     await c.query("UPDATE requests SET result=$2 WHERE id=$1", [

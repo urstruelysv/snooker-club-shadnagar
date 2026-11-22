@@ -6,6 +6,7 @@ export type Customer = {
   paid: number;
   pending: number;
   visits: number;
+  archived: boolean;
 };
 export type Player = {
   id: string;
@@ -22,6 +23,7 @@ export type Allocation = {
   player_name: string;
   amount: number;
   paid: number;
+  collected: number;
 };
 export type Session = {
   id: string;
@@ -40,6 +42,16 @@ export type Session = {
   frame_count: number;
   total: number;
   paid: number;
+  collected: number;
+  extras: number;
+  extra_items: {
+    id: string;
+    amount: number;
+    note: string;
+    recordId: string;
+    recordRevision: number;
+    editable: boolean;
+  }[];
   allocations: Allocation[];
   cancel_reason: string | null;
 };
@@ -48,6 +60,8 @@ export type Table = {
   name: string;
   hourly_rate: number;
   frame_rate: number;
+  balance: number;
+  account_balance: number;
   session: Session | null;
 };
 export type State = {
@@ -64,6 +78,8 @@ export type State = {
     collected: number;
     cash: number;
     upi: number;
+    unspecified: number;
+    credit: number;
     pending: number;
     today_sales: number;
     today_collected: number;
@@ -72,12 +88,12 @@ export type State = {
   tableReport: { id: number; name: string; sessions: number; sales: number }[];
   payments: {
     id: string;
-    customer_id: string;
+    customer_id: string | null;
     player_name: string;
     amount: number;
-    method: string;
+    method: string | null;
     created_at: string;
-    session_id: string;
+    session_id: string | null;
   }[];
   billsLimited: boolean;
 };

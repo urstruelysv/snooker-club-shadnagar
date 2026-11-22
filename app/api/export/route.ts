@@ -17,6 +17,8 @@ export async function GET(req: Request) {
       ["Monthly collected", s.summary.collected],
       ["Cash", s.summary.cash],
       ["UPI", s.summary.upi],
+      ["Unspecified method", s.summary.unspecified],
+      ["Advance credit held", s.summary.credit],
       ["Current outstanding", s.summary.pending],
     ];
     return new Response(

@@ -2217,3 +2217,157 @@ legend {
 .cancel-inline > .button {
   width: 100%;
 }
+
+/* A shared, small khata on tables and people. */
+.khata-entry {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.khata-entry > label,
+.optional-details label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.khata-entry > input {
+  width: 100%;
+  min-width: 0;
+}
+.khata-balance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.khata-balance > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.khata-balance > strong {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.khata-actions {
+  display: flex;
+  gap: 10px;
+}
+.khata-actions > button {
+  flex: 1;
+}
+.optional-details {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.optional-details > summary {
+  cursor: pointer;
+  color: var(--green);
+  padding: 6px 0;
+  width: fit-content;
+}
+.optional-details > summary:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.optional-details label {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.optional-details input,
+.optional-details select {
+  width: 100%;
+  min-width: 0;
+}
+.session-setup {
+  margin-top: 0;
+}
+.session-setup[open] > summary {
+  margin-bottom: 16px;
+}
+.table-khata {
+  padding: 0 24px 24px;
+  border-top: 1px solid var(--line);
+}
+.profile-secondary {
+  display: flex;
+  gap: 24px;
+  margin: 24px 0 12px;
+}
+.khata-history {
+  margin-top: 20px;
+}
+.khata-history > h3 {
+  margin-bottom: 8px;
+}
+@media (max-width: 560px) {
+  .table-khata {
+    padding: 0 20px 20px;
+  }
+}
+@media print {
+  .khata-entry {
+    display: none !important;
+  }
+}
+.session-default {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.account-record {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.account-record .profile-bill {
+  border-bottom: 0;
+}
+.record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 8px 0;
+}
+.record-edit {
+  padding-bottom: 8px;
+}
+.record-edit .khata-actions {
+  margin-top: 12px;
+}
+.record-edit > p {
+  font-size: 13px;
+  margin-top: 12px;
+}
+.record-controls > summary {
+  font-size: 12px;
+}
+.account-history {
+  margin-top: 12px;
+}
+.account-history > p {
+  font-size: 12px;
+  margin: 8px 0;
+}
+.danger-text {
+  color: #a33b35;
+}
+.archive-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.archive-toggle input {
+  width: 16px;
+  height: 16px;
+}
+.voided-record .profile-bill > span > strong {
+  text-decoration: line-through;
+}
+@media print {
+  .game-controls {
+    display: none !important;
+  }
+}

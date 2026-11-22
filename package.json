@@ -3,12 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev -p 3016",
     "build": "next build",
+    "build:vercel": "node scripts/check-deployment.mjs && next build",
+    "check:deployment": "node scripts/check-deployment.mjs",
     "start": "next start -p 3016",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
     "migrate": "node --env-file=.env.local scripts/migrate.mjs"
   },
   "dependencies": {

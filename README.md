@@ -3,12 +3,12 @@
 A shared, three-table club desk. Next.js + Neon Postgres, deployed on Vercel in Singapore.
 
 ## At the desk
-1. Unlock Staff access with the password from the private owner handoff.
-2. Enter two to four player names on a free table. Existing names use their profiles; new names create a profile. Select Time or Frame, check the rate, and Start.
-3. Record completed frames with + Frame. Choose Split equally or Loser pays on the running table.
-4. Leave immediately bills that player and keeps the others playing. Stop & save bill ends the game and puts each remaining share on the player's balance. There is no payment/checkout form. Time rounds up to 30 minute blocks: English ₹125 per block; French ₹100 per block. Split billing shares each new block among players still present; completed frame charges work the same way.
-5. Record money only when received: Bills has Paid cash / Paid UPI for the entire remaining bill; Customers has payment amount, cash/UPI, profile and history. Customer payments settle oldest bills first.
-6. Reports selects a month in India time. Sales are games billed in that month; collections are money received in that month, including older credit. Outstanding includes all months. Export CSV downloads daily sales and collection totals.
+1. Unlock Staff access with the owner's password.
+2. On a free table, press **Start session**. Players and rates are optional setup; the default is time billing at that table's rate. Names use existing profiles or create a new profile. Blank player rows are ignored.
+3. Record completed frames with **+ Frame**. Optional split/payer settings appear for multiple players. **Leave** saves that player's share; **Stop & save bill** finishes the game. Time rounds up to the next minute, then whole rupees.
+4. To record money or an extra charge, enter an amount and press **Received** or **Add bill** on a table or customer. No note, phone number or payment method is required. Optional Details lets you choose a person, note or cash/UPI. On a running table, extra charges join its final bill. Unnamed games remain table bills.
+5. Receipts can be partial. Excess money stays as advance credit and applies to later bills. Customer receipts settle that person's oldest debt; table receipts settle that table's bills, including named shares. Bills also allow partial receipts. Noncash legacy corrections remain separate from money received.
+6. Customer **History** shows bills, receipts and credit applications with balances. Reports use India dates: sales include game bills and standalone charges; collections count actual receipts on the receipt date. Unknown payment methods remain unspecified. Outstanding and advance credit cover all months. CSV includes the same totals.
 
 Floor is public and exposes table availability and rates. Customer names, contact information and accounts require server-verified staff access. Staff sessions expire after 12 hours. Lock shared devices when done.
 
@@ -26,4 +26,13 @@ Install with `npm ci`. Copy `.env.example` to `.env.local` and configure a dedic
 
 The private files, env files, test fixtures and local builds are excluded from Vercel uploads. Production Vercel environment variables are `DATABASE_URL`, `STAFF_PASSWORD_HASH`, `SESSION_SECRET`, all marked sensitive.
 
+## Deploying updates to Vercel
+Use Node.js 24. Apply `scripts/schema.sql` to the target database before deploying code that needs new tables or columns. For a locally configured target, run `npm run migrate`; an HTTPS alternative is `node --env-file=.env.local scripts/migrate-http.mjs`. Both migrations are idempotent and run atomically. Legacy-write triggers keep the journal current during a staged release. Existing payments and signed corrections retain their dates and amounts. Use a separate database for Preview deployments.
+
+Vercel runs `npm run build:vercel`. Its read-only preflight verifies the three required environment variables, database tables, player-departure and khata storage, migration backfill, and initial club settings before building. A missing migration stops the deployment with an actionable error instead of shipping a staff desk that returns 503. To check a local target explicitly, run `node --env-file=.env.local scripts/check-deployment.mjs`.
+
+After deploying, verify both the public floor and staff access, including Customers, Bills, Reports and CSV export. A healthy public floor alone does not verify the staff database queries.
+
 To rotate the staff password, generate a new hash/secret in a private local environment, update Vercel's sensitive variables and redeploy. Rotation of SESSION_SECRET invalidates existing sessions.
+
+Edit or delete an entry from **History → More**. Saved game receipts have **Edit or delete game**; a running table has **Delete game**. Corrections rebuild balances and retain received money as credit when its bill is removed. Changed financial sources keep version history. Deleting a person archives the profile; **Show deleted people** lets you restore it without losing its account.
