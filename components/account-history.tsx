@@ -18,6 +18,7 @@ export default function AccountHistory({
   refreshKey = 0,
   act,
   disabled,
+  defaultOpen = false,
 }: {
   customerId?: string;
   tableId?: number;
@@ -26,8 +27,9 @@ export default function AccountHistory({
   refreshKey?: number;
   act: Act;
   disabled: boolean;
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false),
+  const [open, setOpen] = useState(defaultOpen),
     [limit, setLimit] = useState(50),
     [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
@@ -66,6 +68,7 @@ export default function AccountHistory({
   return (
     <details
       className="account-history optional-details"
+      open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
       <summary>History</summary>

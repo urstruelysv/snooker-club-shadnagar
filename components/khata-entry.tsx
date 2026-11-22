@@ -9,6 +9,7 @@ export default function KhataEntry({
   act,
   disabled,
   balance,
+  balanceLabel,
   receiveOnly = false,
   onSaved,
   customers,
@@ -20,6 +21,7 @@ export default function KhataEntry({
   act: Act;
   disabled: boolean;
   balance?: number;
+  balanceLabel?: string;
   receiveOnly?: boolean;
   onSaved?: () => void;
   customers?: Customer[];
@@ -60,7 +62,13 @@ export default function KhataEntry({
     <div className="khata-entry">
       {shownBalance !== undefined && (
         <div className="khata-balance">
-          <span>{shownBalance < 0 ? "Credit available" : "Amount owed"}</span>
+          <span>
+            {shownBalance < 0
+              ? "Credit available"
+              : person
+                ? "Amount owed"
+                : (balanceLabel ?? "Amount owed")}
+          </span>
           <strong>{money(Math.abs(shownBalance))}</strong>
         </div>
       )}

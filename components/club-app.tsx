@@ -695,12 +695,40 @@ export default function ClubApp() {
                         </div>
                         <div className="bill-actions">
                           {b.status === "billed" && b.total > b.paid && (
-                            <button
-                              className="button small primary"
-                              onClick={() => setReceipt(b)}
-                            >
-                              Receive
-                            </button>
+                            <>
+                              <button
+                                className="button small primary"
+                                disabled={disabled}
+                                onClick={() =>
+                                  act(
+                                    {
+                                      type: "pay_bill",
+                                      sessionId: b.id,
+                                      method: "cash",
+                                    },
+                                    "Cash payment recorded",
+                                  )
+                                }
+                              >
+                                Paid cash
+                              </button>
+                              <button
+                                className="button small outline"
+                                disabled={disabled}
+                                onClick={() =>
+                                  act(
+                                    {
+                                      type: "pay_bill",
+                                      sessionId: b.id,
+                                      method: "upi",
+                                    },
+                                    "UPI payment recorded",
+                                  )
+                                }
+                              >
+                                Paid UPI
+                              </button>
+                            </>
                           )}
                           <button
                             className="icon-button"
@@ -988,15 +1016,38 @@ function Profile({
           : c.phone || "Customer account"
       }
       onClose={onClose}
+      wide
     >
+      <div className="profile-summary">
+        <div>
+          <span>Total billed</span>
+          <strong>{money(c.billed)}</strong>
+        </div>
+        <div>
+          <span>Paid</span>
+          <strong>{money(c.paid)}</strong>
+        </div>
+        <div>
+          <span>{c.pending < 0 ? "Credit" : "Pending"}</span>
+          <strong className={c.pending > 0 ? "amount-pending" : ""}>
+            {money(Math.abs(c.pending))}
+          </strong>
+        </div>
+      </div>
       <KhataEntry
         target={{ customerId: c.id }}
-        balance={c.pending}
         act={act}
         disabled={disabled}
         onSaved={() => setRefresh((n) => n + 1)}
       />
+      <div className="profile-section-heading">
+        <h3>Account history</h3>
+        <button className="text-button" onClick={() => setEdit(true)}>
+          Edit profile
+        </button>
+      </div>
       <AccountHistory
+        defaultOpen
         key={c.id + ":" + state.month}
         customerId={c.id}
         month={state.month}
@@ -1006,16 +1057,8 @@ function Profile({
         disabled={disabled}
       />
       <details className="optional-details">
-        <summary>Person details</summary>
+        <summary>Delete or restore person</summary>
         <div className="record-actions">
-          <button
-            type="button"
-            className="text-button"
-            disabled={disabled}
-            onClick={() => setEdit(true)}
-          >
-            Edit person
-          </button>
           <button
             type="button"
             className={"text-button " + (c.archived ? "" : "danger-text")}

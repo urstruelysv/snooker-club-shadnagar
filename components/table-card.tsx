@@ -184,7 +184,7 @@ export default function TableCard({
           {session ? "In play" : "Available"}
         </span>
       </div>
-      {!staff && <Felt key={session?.id ?? "idle"} running={!!session} />}
+      <Felt key={session?.id ?? "idle"} running={!!session} />
       {localError && (
         <p className="table-local-error" role="alert">
           {localError}
@@ -287,63 +287,60 @@ export default function TableCard({
             </div>
           </div>
           {activePlayers.length > 1 && (
-            <details className="optional-details">
-              <summary>Split & payer</summary>
-              <fieldset className="settlement">
-                <legend>Who pays?</legend>
-                <div className="segmented">
-                  <button
+            <fieldset className="settlement">
+              <legend>Who pays?</legend>
+              <div className="segmented">
+                <button
+                  disabled={disabled}
+                  className={session.settlement === "split" ? "selected" : ""}
+                  onClick={() =>
+                    update({
+                      type: "settlement",
+                      settlement: "split",
+                      payer: null,
+                    })
+                  }
+                >
+                  Split equally
+                </button>
+                <button
+                  disabled={disabled}
+                  className={session.settlement === "ltp" ? "selected" : ""}
+                  onClick={() =>
+                    update({
+                      type: "settlement",
+                      settlement: "ltp",
+                      payer: activePayer,
+                    })
+                  }
+                >
+                  Loser pays
+                </button>
+              </div>
+              {session.settlement === "ltp" && (
+                <label className="inline-field">
+                  Player
+                  <select
+                    aria-label={"Player paying on " + table.name}
                     disabled={disabled}
-                    className={session.settlement === "split" ? "selected" : ""}
-                    onClick={() =>
-                      update({
-                        type: "settlement",
-                        settlement: "split",
-                        payer: null,
-                      })
-                    }
-                  >
-                    Split equally
-                  </button>
-                  <button
-                    disabled={disabled}
-                    className={session.settlement === "ltp" ? "selected" : ""}
-                    onClick={() =>
+                    value={activePayer ?? ""}
+                    onChange={(e) =>
                       update({
                         type: "settlement",
                         settlement: "ltp",
-                        payer: activePayer,
+                        payer: Number(e.target.value),
                       })
                     }
                   >
-                    Loser pays
-                  </button>
-                </div>
-                {session.settlement === "ltp" && (
-                  <label className="inline-field">
-                    Player
-                    <select
-                      aria-label={"Player paying on " + table.name}
-                      disabled={disabled}
-                      value={activePayer ?? ""}
-                      onChange={(e) =>
-                        update({
-                          type: "settlement",
-                          settlement: "ltp",
-                          payer: Number(e.target.value),
-                        })
-                      }
-                    >
-                      {activePlayers.map((p) => (
-                        <option key={p.id} value={p.position}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </fieldset>
-            </details>
+                    {activePlayers.map((p) => (
+                      <option key={p.id} value={p.position}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </fieldset>
           )}
           {(session.extras ?? 0) > 0 && (
             <p className="muted">
@@ -427,111 +424,100 @@ export default function TableCard({
             start();
           }}
         >
-          <p className="muted session-default">
-            {billing === "time" ? "Time" : "Frame"} · {money(Number(rate))} /{" "}
-            {billing === "time" ? "hour" : "frame"}
-          </p>
-          <details className="optional-details session-setup">
-            <summary>
-              Players & rates <span className="muted">(optional)</span>
-            </summary>
-            <div className="player-fields">
-              <div className="field-label">
-                Players <span>Optional</span>
-              </div>
-              {players.map((name, i) => (
-                <label className="player-input" key={i}>
-                  <span>{i + 1}</span>
-                  <input
-                    maxLength={80}
-                    aria-label={`${table.name} player ${i + 1}`}
-                    placeholder={`Player ${i + 1} name`}
-                    list={"customers-" + table.id}
-                    value={name}
-                    onChange={(e) =>
-                      setPlayers(
-                        players.map((p, j) => (i === j ? e.target.value : p)),
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={"Remove player " + (i + 1)}
-                    onClick={() =>
-                      setPlayers(players.filter((_, j) => j !== i))
-                    }
-                  >
-                    <Minus size={16} />
-                  </button>
-                </label>
-              ))}
-              <datalist id={"customers-" + table.id}>
-                {customers.map((c, i) => (
-                  <option key={c.id} value={customerChoice(c, i)}>
-                    {c.phone}
-                  </option>
-                ))}
-              </datalist>
-              {players.length < 4 && (
+          <div className="player-fields">
+            <div className="field-label">
+              Players <span>Optional</span>
+            </div>
+            {players.map((name, i) => (
+              <label className="player-input" key={i}>
+                <span>{i + 1}</span>
+                <input
+                  maxLength={80}
+                  aria-label={`${table.name} player ${i + 1}`}
+                  placeholder={`Player ${i + 1} name`}
+                  list={"customers-" + table.id}
+                  value={name}
+                  onChange={(e) =>
+                    setPlayers(
+                      players.map((p, j) => (i === j ? e.target.value : p)),
+                    )
+                  }
+                />
                 <button
                   type="button"
-                  className="text-button add-player"
-                  onClick={() => setPlayers([...players, ""])}
+                  className="icon-button"
+                  aria-label={"Remove player " + (i + 1)}
+                  onClick={() => setPlayers(players.filter((_, j) => j !== i))}
                 >
-                  <Plus size={14} />
-                  Add player
+                  <Minus size={16} />
                 </button>
-              )}
-            </div>
-            <div className="rate-row">
-              <div>
-                <span className="field-label">Bill by</span>
-                <div className="segmented">
-                  <button
-                    type="button"
-                    className={billing === "time" ? "selected" : ""}
-                    onClick={() => {
-                      setBilling("time");
-                      setCustomRate(null);
-                    }}
-                  >
-                    <Clock size={16} />
-                    Time
-                  </button>
-                  <button
-                    type="button"
-                    className={billing === "frame" ? "selected" : ""}
-                    onClick={() => {
-                      setBilling("frame");
-                      setCustomRate(null);
-                    }}
-                  >
-                    <Target size={16} />
-                    Frame
-                  </button>
-                </div>
-              </div>
-              <label className="rate-field">
-                <span className="field-label">
-                  ₹ / {billing === "time" ? "hour" : "frame"}
-                </span>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  max="100000"
-                  step="1"
-                  value={rate}
-                  onChange={(e) => setCustomRate(e.target.value)}
-                  aria-label={table.name + " session rate"}
-                />
               </label>
-            </div>
-            {billing === "time" && (
-              <p className="billing-block-note">Time billed per minute</p>
+            ))}
+            <datalist id={"customers-" + table.id}>
+              {customers.map((c, i) => (
+                <option key={c.id} value={customerChoice(c, i)}>
+                  {c.phone}
+                </option>
+              ))}
+            </datalist>
+            {players.length < 4 && (
+              <button
+                type="button"
+                className="text-button add-player"
+                onClick={() => setPlayers([...players, ""])}
+              >
+                <Plus size={14} />
+                Add player
+              </button>
             )}
-          </details>
+          </div>
+          <div className="rate-row">
+            <div>
+              <span className="field-label">Bill by</span>
+              <div className="segmented">
+                <button
+                  type="button"
+                  className={billing === "time" ? "selected" : ""}
+                  onClick={() => {
+                    setBilling("time");
+                    setCustomRate(null);
+                  }}
+                >
+                  <Clock size={16} />
+                  Time
+                </button>
+                <button
+                  type="button"
+                  className={billing === "frame" ? "selected" : ""}
+                  onClick={() => {
+                    setBilling("frame");
+                    setCustomRate(null);
+                  }}
+                >
+                  <Target size={16} />
+                  Frame
+                </button>
+              </div>
+            </div>
+            <label className="rate-field">
+              <span className="field-label">
+                ₹ / {billing === "time" ? "hour" : "frame"}
+              </span>
+              <input
+                type="number"
+                required
+                min="1"
+                max="100000"
+                step="1"
+                value={rate}
+                onChange={(e) => setCustomRate(e.target.value)}
+                aria-label={table.name + " session rate"}
+              />
+            </label>
+          </div>
+          {billing === "time" && (
+            <p className="billing-block-note">Time billed per minute</p>
+          )}
           <button className="button primary start-button" disabled={disabled}>
             <Play size={18} weight="fill" />
             Start session
@@ -540,7 +526,21 @@ export default function TableCard({
         </form>
       )}
       {staff && (
-        <div className="table-khata">
+        <details className="table-khata optional-details">
+          <summary>
+            Add bill / receive payment
+            {table.balance > 0
+              ? " · " + money(table.balance) + " owed"
+              : table.balance < 0
+                ? " · " + money(-table.balance) + " credit"
+                : ""}
+          </summary>
+          {session && (
+            <p className="table-payment-note">
+              Extras join this game’s bill. Payments are kept as credit until
+              the bill is saved.
+            </p>
+          )}
           <KhataEntry
             target={{
               tableId: table.id,
@@ -550,6 +550,7 @@ export default function TableCard({
             act={act}
             disabled={disabled}
             balance={table.balance ?? 0}
+            balanceLabel={session ? "Saved bills owed" : undefined}
             onSaved={() => setHistoryRefresh((n) => n + 1)}
             customers={customers}
           />
@@ -562,7 +563,7 @@ export default function TableCard({
             act={act}
             disabled={disabled}
           />
-        </div>
+        </details>
       )}
     </article>
   );
